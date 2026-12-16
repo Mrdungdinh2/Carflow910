@@ -3,7 +3,7 @@
 import type { VehicleRequest, RequestStatus, UserRole, ApprovalEntry, ActivityLog, VehicleStatus, DriverStatus } from './types';
 import { updateVehicleStatus, updateDriverStatus, updateVehicleOdo, addActivityLog, getVehicles, getDrivers } from './vehicleStorage';
 import { fixVietnameseUnicode } from './vietnameseUtils';
-import { pushRequestToSupabase, deleteRequestFromSupabase } from './supabaseStorage';
+import { pushRequestToSupabase, deleteRequestFromSupabase, getResourceBlocks } from './supabaseStorage';
 import { isTCTHDepartment, isSameDepartment } from './constants';
 
 const STORAGE_KEY = 'carflow_requests';
@@ -161,6 +161,193 @@ export function getDriversAvailabilitySummary(customRequests?: VehicleRequest[])
     onDutyDrivers,
     offDrivers,
     allDriversBusyOnDuty,
+  };
+}
+
+export interface TimeRangeAvailabilitySummary {
+  totalDrivers: number;
+  availableDrivers: number;
+  onDutyDrivers: number;
+  scheduledDrivers: number;
+  offDrivers: number;
+  totalVehicles: number;
+  availableVehicles: number;
+  busyVehicles: number;
+  unavailableVehicles: number;
+  isRejected: boolean;
+  rejectionReason: 'no_driver' | 'no_vehicle' | 'no_both' | null;
+  earliestFreeTime?: string;
+}
+
+/**
+ * Kiểm tra khả dụng của tài xế & phương tiện theo KHOẢNG THỜI GIAN đề xuất [startDateTime, endDateTime].
+ * - Chuyến đang chạy (driver_accepted): luôn tính hiệu lực ít nhất đến (hiện tại + 30 phút) để chuyến quá hạn chưa hoàn thành vẫn chặn đặt ngay lúc này, nhưng vẫn cho đặt lịch tương lai sau đó.
+ * - Chuyến đã duyệt chờ chạy (tcth_approved / bgd_approved): tính theo đúng [startDateTime, endDateTime].
+ * - Cho phép tạo bình thường nếu khung giờ đã chọn vẫn còn ít nhất 1 tài xế sẵn sàng và 1 xe trống.
+ */
+export function getTimeRangeAvailability(
+  startDateTime: string,
+  endDateTime: string,
+  excludeRequestId?: string,
+  customRequests?: VehicleRequest[]
+): TimeRangeAvailabilitySummary {
+  const drivers = getDrivers();
+  const vehicles = getVehicles();
+  const requests = customRequests || getRequests();
+  const blocks = getResourceBlocks();
+
+  const nowMs = Date.now();
+  const parsedStart = startDateTime ? new Date(startDateTime).getTime() : NaN;
+  const parsedEnd = endDateTime ? new Date(endDateTime).getTime() : NaN;
+  const hasValidRange = !isNaN(parsedStart) && !isNaN(parsedEnd) && parsedEnd > parsedStart;
+
+  const reqStart = hasValidRange ? parsedStart : nowMs;
+  const reqEnd = hasValidRange ? parsedEnd : nowMs + 60 * 60 * 1000;
+
+  const overlaps = (s1: number, e1: number, s2: number, e2: number) => s1 < e2 && s2 < e1;
+
+  const activeStatuses: RequestStatus[] = ['driver_accepted', 'tcth_approved', 'bgd_approved'];
+
+  // Chuẩn bị danh sách chuyến trùng khung giờ
+  const overlappingRequests: { req: VehicleRequest; effectiveEnd: number }[] = [];
+  for (const r of requests) {
+    if (excludeRequestId && r.id === excludeRequestId) continue;
+    if (!activeStatuses.includes(r.status)) continue;
+
+    const rStartRaw = r.startDateTime ? new Date(r.startDateTime).getTime() : NaN;
+    const rEndRaw = r.endDateTime ? new Date(r.endDateTime).getTime() : NaN;
+
+    let rStart: number;
+    let rEnd: number;
+
+    if (r.status === 'driver_accepted') {
+      // Tài xế đang thực sự chạy ngoài đường: chặn từ min(start, now) tới max(end, now + 30p)
+      rStart = !isNaN(rStartRaw) ? Math.min(rStartRaw, nowMs) : nowMs;
+      rEnd = !isNaN(rEndRaw) ? Math.max(rEndRaw, nowMs + 30 * 60 * 1000) : nowMs + 2 * 60 * 60 * 1000;
+    } else {
+      if (isNaN(rStartRaw) || isNaN(rEndRaw) || rEndRaw <= rStartRaw) continue;
+      rStart = rStartRaw;
+      rEnd = rEndRaw;
+    }
+
+    if (overlaps(reqStart, reqEnd, rStart, rEnd)) {
+      overlappingRequests.push({ req: r, effectiveEnd: rEnd });
+    }
+  }
+
+  let availableDrivers = 0;
+  let onDutyDrivers = 0;
+  let scheduledDrivers = 0;
+  let offDrivers = 0;
+  const busyDriverEndTimes: number[] = [];
+
+  for (const d of drivers) {
+    if (d.status === 'day_off' || d.status === 'sick_leave') {
+      offDrivers++;
+      continue;
+    }
+
+    const hasDriverBlock = blocks.some(b => {
+      if (b.resourceType !== 'driver' || b.resourceId !== d.id) return false;
+      const bStart = new Date(b.startTime).getTime();
+      const bEnd = new Date(b.endTime).getTime();
+      return !isNaN(bStart) && !isNaN(bEnd) && overlaps(reqStart, reqEnd, bStart, bEnd);
+    });
+    if (hasDriverBlock) {
+      offDrivers++;
+      continue;
+    }
+
+    const targetId = d.id.toLowerCase();
+    const targetName = d.name ? d.name.toLowerCase() : '';
+    const driverConflicts = overlappingRequests.filter(({ req }) => {
+      if (!req.assignedDriverId) return false;
+      const assigned = req.assignedDriverId.toLowerCase();
+      return assigned === targetId || (targetName && assigned === targetName);
+    });
+
+    if (driverConflicts.length === 0) {
+      availableDrivers++;
+    } else {
+      const hasOnDuty = driverConflicts.some(({ req }) => req.status === 'driver_accepted');
+      if (hasOnDuty) {
+        onDutyDrivers++;
+      } else {
+        scheduledDrivers++;
+      }
+      const maxEnd = Math.max(...driverConflicts.map(c => c.effectiveEnd));
+      busyDriverEndTimes.push(maxEnd);
+    }
+  }
+
+  let availableVehicles = 0;
+  let busyVehicles = 0;
+  let unavailableVehicles = 0;
+
+  for (const v of vehicles) {
+    if (v.status === 'maintenance' || v.status === 'retired') {
+      unavailableVehicles++;
+      continue;
+    }
+
+    const hasVehicleBlock = blocks.some(b => {
+      if (b.resourceType !== 'vehicle' || b.resourceId !== v.id) return false;
+      const bStart = new Date(b.startTime).getTime();
+      const bEnd = new Date(b.endTime).getTime();
+      return !isNaN(bStart) && !isNaN(bEnd) && overlaps(reqStart, reqEnd, bStart, bEnd);
+    });
+    if (hasVehicleBlock) {
+      unavailableVehicles++;
+      continue;
+    }
+
+    const targetId = v.id.toLowerCase();
+    const targetPlate = v.plateNumber ? v.plateNumber.toLowerCase() : '';
+    const hasVehicleConflict = overlappingRequests.some(({ req }) => {
+      if (!req.assignedVehicleId) return false;
+      const assigned = req.assignedVehicleId.toLowerCase();
+      return assigned === targetId || (targetPlate && assigned === targetPlate);
+    });
+
+    if (hasVehicleConflict) {
+      busyVehicles++;
+    } else {
+      availableVehicles++;
+    }
+  }
+
+  const totalDrivers = drivers.length;
+  const totalVehicles = vehicles.length;
+  const noDriver = totalDrivers > 0 && availableDrivers === 0;
+  const noVehicle = totalVehicles > 0 && availableVehicles === 0;
+  const isRejected = noDriver || noVehicle;
+
+  let rejectionReason: TimeRangeAvailabilitySummary['rejectionReason'] = null;
+  if (noDriver && noVehicle) rejectionReason = 'no_both';
+  else if (noDriver) rejectionReason = 'no_driver';
+  else if (noVehicle) rejectionReason = 'no_vehicle';
+
+  let earliestFreeTime: string | undefined;
+  if (noDriver && busyDriverEndTimes.length > 0) {
+    const earliest = Math.min(...busyDriverEndTimes);
+    if (earliest > nowMs) {
+      earliestFreeTime = new Date(earliest).toISOString();
+    }
+  }
+
+  return {
+    totalDrivers,
+    availableDrivers,
+    onDutyDrivers,
+    scheduledDrivers,
+    offDrivers,
+    totalVehicles,
+    availableVehicles,
+    busyVehicles,
+    unavailableVehicles,
+    isRejected,
+    rejectionReason,
+    earliestFreeTime,
   };
 }
 
