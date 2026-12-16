@@ -120,6 +120,50 @@ export function getDriverCurrentStatus(driverId: string, customRequests?: Vehicl
   return activeReq ? 'on_duty' : 'available';
 }
 
+export interface DriverAvailabilitySummary {
+  totalDrivers: number;
+  availableDrivers: number;
+  onDutyDrivers: number;
+  offDrivers: number;
+  allDriversBusyOnDuty: boolean;
+}
+
+/**
+ * Tổng hợp trạng thái hiện tại của toàn bộ tài xế.
+ * allDriversBusyOnDuty = true khi hệ thống có tài xế, KHÔNG còn tài xế sẵn sàng,
+ * và có tài xế đang ở trạng thái "Đang chạy" (on_duty).
+ */
+export function getDriversAvailabilitySummary(customRequests?: VehicleRequest[]): DriverAvailabilitySummary {
+  const drivers = getDrivers();
+  const requests = customRequests || getRequests();
+
+  let availableDrivers = 0;
+  let onDutyDrivers = 0;
+  let offDrivers = 0;
+
+  for (const d of drivers) {
+    const status = getDriverCurrentStatus(d.id, requests);
+    if (status === 'on_duty') {
+      onDutyDrivers++;
+    } else if (status === 'day_off' || status === 'sick_leave') {
+      offDrivers++;
+    } else {
+      availableDrivers++;
+    }
+  }
+
+  const totalDrivers = drivers.length;
+  const allDriversBusyOnDuty = totalDrivers > 0 && availableDrivers === 0 && onDutyDrivers > 0;
+
+  return {
+    totalDrivers,
+    availableDrivers,
+    onDutyDrivers,
+    offDrivers,
+    allDriversBusyOnDuty,
+  };
+}
+
 /**
  * Lấy lịch tương lai của resource (TÁCH BIỆT khỏi current status)
  */

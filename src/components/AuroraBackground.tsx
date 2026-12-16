@@ -1,5 +1,7 @@
 'use client';
 
+import { SpringBlossomBackdrop } from '@/components/SpringBlossomBackdrop';
+
 export function AuroraBackground() {
   return (
     <div className="fixed inset-0 z-0 bg-[#0a0e1a] overflow-hidden pointer-events-none">
@@ -23,6 +25,8 @@ export function AuroraBackground() {
         className="absolute bottom-[10%] right-[5%] w-[40vw] h-[40vw] rounded-full blur-[100px] animate-aurora-1"
         style={{ background: 'radial-gradient(circle, rgba(30,64,175,0.3) 0%, transparent 70%)', animationDelay: '5s' }}
       />
+      {/* Subtle Spring Apricot Blossom Branch (Chào xuân mới) */}
+      <SpringBlossomBackdrop />
     </div>
   );
 }

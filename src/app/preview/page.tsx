@@ -13,7 +13,7 @@ import { DriverCard } from '@/components/DriverCard';
 import { GlassCard } from '@/components/GlassCard';
 import { exportDocx } from '@/lib/exportDocx';
 import { exportXlsx } from '@/lib/exportXlsx';
-import { getRequestById, addApprovalEntry, assignVehicleToRequest, completeTrip } from '@/lib/storage';
+import { getRequestById, addApprovalEntry, assignVehicleToRequest, completeTrip, getDriversAvailabilitySummary } from '@/lib/storage';
 import { getVehicles, getDrivers, updateVehicleStatus, updateDriverStatus } from '@/lib/vehicleStorage';
 import { getAvailableVehiclesForTimeRange, getAvailableDriversForTimeRange } from '@/lib/conflictCheck';
 import { getRequests, deleteRequest, forceCompleteRequest } from '@/lib/storage';
@@ -343,6 +343,15 @@ function PreviewContent() {
 
   const handleSubmit = () => {
     if (!user || !request) return;
+
+    const driverSummary = getDriversAvailabilitySummary();
+    if (driverSummary.allDriversBusyOnDuty) {
+      showToast(
+        `Yêu cầu xin xe bị từ chối: Tất cả tài xế hiện đang ở trạng thái Đang chạy (${driverSummary.onDutyDrivers}/${driverSummary.totalDrivers} tài xế đang chạy, 0 sẵn sàng). Vui lòng thử lại sau.`,
+        'error'
+      );
+      return;
+    }
 
     const isDirectToTCTH =
       user.role === 'tcth' ||
@@ -688,11 +697,34 @@ function PreviewContent() {
           </div>
 
           {/* Row 2: Submit / Approve / Reject */}
-          {canSubmit() && (
-            <button onClick={handleSubmit} className="w-full btn-primary flex items-center justify-center gap-2 text-sm py-3 bg-gradient-to-r from-emerald-500 to-cyan-600 font-bold shadow-lg shadow-cyan-500/20 hover:scale-[1.01] active:scale-[0.99] transition-all">
-              {user?.role === 'dept_head' ? '📤 Gửi Phòng TCTH' : '📤 Gửi Trưởng phòng duyệt'}
-            </button>
-          )}
+          {canSubmit() && (() => {
+            const driverSummary = getDriversAvailabilitySummary();
+            return (
+              <>
+                {driverSummary.allDriversBusyOnDuty && (
+                  <div className="w-full py-2.5 px-3 rounded-xl bg-red-500/15 border border-red-500/30 text-center">
+                    <p className="text-xs font-bold text-red-300">
+                      🚫 Từ chối gửi yêu cầu — Tất cả tài xế đang chạy ({driverSummary.onDutyDrivers}/{driverSummary.totalDrivers} đang chạy, 0 sẵn sàng)
+                    </p>
+                  </div>
+                )}
+                <button
+                  onClick={handleSubmit}
+                  className={`w-full flex items-center justify-center gap-2 text-sm py-3 font-bold rounded-xl transition-all ${
+                    driverSummary.allDriversBusyOnDuty
+                      ? 'bg-red-500/20 border border-red-500/40 text-red-200 cursor-not-allowed'
+                      : 'btn-primary bg-gradient-to-r from-emerald-500 to-cyan-600 shadow-lg shadow-cyan-500/20 hover:scale-[1.01] active:scale-[0.99]'
+                  }`}
+                >
+                  {driverSummary.allDriversBusyOnDuty
+                    ? '🚫 Tạm từ chối gửi (Tất cả tài xế đang chạy)'
+                    : user?.role === 'dept_head'
+                      ? '📤 Gửi Phòng TCTH'
+                      : '📤 Gửi Trưởng phòng duyệt'}
+                </button>
+              </>
+            );
+          })()}
           {canDelete() && (
             <button onClick={() => setShowDeleteConfirm(true)} className="w-full btn-danger flex items-center justify-center gap-2 text-sm py-2.5 bg-gradient-to-r from-red-600 to-rose-600">
               <Trash2 className="w-4 h-4" />

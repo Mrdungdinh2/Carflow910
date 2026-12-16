@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '@/lib/AuthContext';
 import { GlassCard } from '@/components/GlassCard';
+import { SpringBlossomBackdrop } from '@/components/SpringBlossomBackdrop';
 import { LogIn, Eye, EyeOff, ShieldCheck, Crown, Car } from 'lucide-react';
 
 export default function LoginScreen() {
@@ -35,6 +36,7 @@ export default function LoginScreen() {
       {/* Background Glow Orbs */}
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-rose-500/10 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-1/4 left-1/3 w-80 h-80 bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />
+      <SpringBlossomBackdrop />
 
 
 

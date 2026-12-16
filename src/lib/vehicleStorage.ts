@@ -276,9 +276,15 @@ export function getFleetStats(): FleetStats {
     if (r.status === 'driver_accepted') {
       if (r.assignedVehicleId) inUseVehicleIds.add(r.assignedVehicleId);
       if (r.assignedDriverId) {
-        onDutyDriverIds.add(r.assignedDriverId);
-        const foundDriver = drivers.find(d => d.name && d.name.toLowerCase() === r.assignedDriverId.toLowerCase());
-        if (foundDriver) onDutyDriverIds.add(foundDriver.id);
+        const assignedLower = String(r.assignedDriverId).toLowerCase();
+        const foundDriver = drivers.find(
+          d => d.id.toLowerCase() === assignedLower || (d.name && d.name.toLowerCase() === assignedLower)
+        );
+        if (foundDriver) {
+          onDutyDriverIds.add(foundDriver.id);
+        } else {
+          onDutyDriverIds.add(r.assignedDriverId);
+        }
       }
     }
   }

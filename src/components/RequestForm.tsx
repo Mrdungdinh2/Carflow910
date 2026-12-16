@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import Link from 'next/link';
-import { Save, Eye, User, Car, Users, Clock, MapPin, FileText, ChevronRight } from 'lucide-react';
+import { Save, Eye, User, Car, Users, Clock, MapPin, FileText, ChevronRight, Ban } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import GlassCard from '@/components/GlassCard';
 import PersonnelList from '@/components/PersonnelList';
@@ -11,11 +11,15 @@ import { VehicleRequest, PersonnelEntry } from '@/lib/types';
 import { ROUTE_SUGGESTIONS } from '@/lib/constants';
 import { getDepartments } from '@/lib/departmentStorage';
 import { getFleetStats } from '@/lib/vehicleStorage';
+import { getDriversAvailabilitySummary } from '@/lib/storage';
+import { useSupabaseSync } from '@/hooks/useSupabaseSync';
 
 interface RequestFormProps {
   initialData?: VehicleRequest;
   onSubmit: (data: Omit<VehicleRequest, 'id' | 'status' | 'createdAt' | 'updatedAt' | 'approvalHistory'>) => void;
   onPreview: (data: Omit<VehicleRequest, 'id' | 'status' | 'createdAt' | 'updatedAt' | 'approvalHistory'>) => void;
+  allDriversBusy?: boolean;
+  onBlockedSubmit?: () => void;
 }
 
 const getNowLocalIso = (): string => {
@@ -91,7 +95,7 @@ function SectionHeader({ index }: { index: number }) {
   );
 }
 
-export default function RequestForm({ initialData, onSubmit, onPreview }: RequestFormProps) {
+export default function RequestForm({ initialData, onSubmit, onPreview, allDriversBusy, onBlockedSubmit }: RequestFormProps) {
   const { user } = useAuth();
   const effectiveDept = initialData?.department || user?.department || '';
   const departments = useMemo(() => getDepartments(), []);
@@ -117,7 +121,17 @@ export default function RequestForm({ initialData, onSubmit, onPreview }: Reques
   const [destination, setDestination] = useState(initialData?.destination || '');
   const [reason, setReason] = useState(initialData?.reason || '');
 
-  const fleetStats = useMemo(() => getFleetStats(), []);
+  const [fleetStats, setFleetStats] = useState(() => getFleetStats());
+  const [driverAvailability, setDriverAvailability] = useState(() => getDriversAvailabilitySummary());
+
+  const refreshLiveStats = useCallback(() => {
+    setFleetStats(getFleetStats());
+    setDriverAvailability(getDriversAvailabilitySummary());
+  }, []);
+
+  useSupabaseSync(refreshLiveStats);
+
+  const isBlockedByBusyDrivers = allDriversBusy ?? driverAvailability.allDriversBusyOnDuty;
 
   // Validation: Chỉ cho đặt xe từ thời điểm hiện tại đến tối đa 3 ngày tới
   const validateDateRange = (start: string) => {
@@ -199,6 +213,12 @@ export default function RequestForm({ initialData, onSubmit, onPreview }: Reques
 
   const handleDraftClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
+    const latestAvailability = getDriversAvailabilitySummary();
+    if (isBlockedByBusyDrivers || latestAvailability.allDriversBusyOnDuty) {
+      setDriverAvailability(latestAvailability);
+      onBlockedSubmit?.();
+      return;
+    }
     const isDateValid = validateDateRange(startDateTime);
     const isTimeValid = validateTimes(startDateTime, endDateTime);
     if (!isDateValid || !isTimeValid) return;
@@ -212,6 +232,12 @@ export default function RequestForm({ initialData, onSubmit, onPreview }: Reques
 
   const handlePreviewClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
+    const latestAvailability = getDriversAvailabilitySummary();
+    if (isBlockedByBusyDrivers || latestAvailability.allDriversBusyOnDuty) {
+      setDriverAvailability(latestAvailability);
+      onBlockedSubmit?.();
+      return;
+    }
     const isDateValid = validateDateRange(startDateTime);
     const isTimeValid = validateTimes(startDateTime, endDateTime);
     if (!isDateValid || !isTimeValid) return;
@@ -287,12 +313,16 @@ export default function RequestForm({ initialData, onSubmit, onPreview }: Reques
             </div>
 
             {/* Realtime Fleet Quick Overview */}
-            <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-3 space-y-2">
+            <div className={`rounded-2xl p-3 space-y-2 border ${
+              isBlockedByBusyDrivers
+                ? 'bg-red-500/10 border-red-500/30'
+                : 'bg-white/[0.03] border-white/10'
+            }`}>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-white flex items-center gap-1.5">
                   <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                    <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${isBlockedByBusyDrivers ? 'bg-red-400' : 'bg-emerald-400'}`}></span>
+                    <span className={`relative inline-flex rounded-full h-2 w-2 ${isBlockedByBusyDrivers ? 'bg-red-500' : 'bg-emerald-500'}`}></span>
                   </span>
                   Tình hình xe & tài xế hiện tại
                 </span>
@@ -300,12 +330,17 @@ export default function RequestForm({ initialData, onSubmit, onPreview }: Reques
                   Xem chi tiết <ChevronRight className="w-3 h-3" />
                 </Link>
               </div>
-              <div className="flex items-center gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="bg-emerald-500/10 text-[#D4A855] border border-emerald-500/20 px-2.5 py-1 rounded-lg font-semibold text-[11px]">
                   🚗 {fleetStats.availableVehicles}/{fleetStats.totalVehicles} Xe sẵn sàng
                 </span>
-                <span className="bg-cyan-500/10 text-[#D4A855] border border-cyan-500/20 px-2.5 py-1 rounded-lg font-semibold text-[11px]">
-                  👨‍✈️ {fleetStats.availableDrivers}/{fleetStats.totalDrivers} Tài xế sẵn sàng
+                <span className={`px-2.5 py-1 rounded-lg font-semibold text-[11px] border ${
+                  isBlockedByBusyDrivers
+                    ? 'bg-red-500/20 text-red-300 border-red-500/30'
+                    : 'bg-cyan-500/10 text-[#D4A855] border-cyan-500/20'
+                }`}>
+                  👨‍✈️ {driverAvailability.availableDrivers}/{driverAvailability.totalDrivers} Tài xế sẵn sàng
+                  {isBlockedByBusyDrivers ? ' (Đang chạy hết)' : ''}
                 </span>
               </div>
             </div>
@@ -463,18 +498,26 @@ export default function RequestForm({ initialData, onSubmit, onPreview }: Reques
           <button
             type="button"
             onClick={handleDraftClick}
-            className="btn-secondary flex-1 flex items-center justify-center gap-2 text-sm py-2.5"
+            className={`flex-1 flex items-center justify-center gap-2 text-sm py-2.5 rounded-xl font-bold transition-all ${
+              isBlockedByBusyDrivers
+                ? 'bg-red-500/15 border border-red-500/30 text-red-300 opacity-80 cursor-not-allowed'
+                : 'btn-secondary'
+            }`}
           >
-            <Save className="w-4 h-4" />
+            {isBlockedByBusyDrivers ? <Ban className="w-4 h-4" /> : <Save className="w-4 h-4" />}
             Lưu nháp
           </button>
           <button
             type="button"
             onClick={handlePreviewClick}
-            className="btn-primary flex-1 flex items-center justify-center gap-2 text-sm py-2.5"
+            className={`flex-1 flex items-center justify-center gap-2 text-sm py-2.5 rounded-xl font-bold transition-all ${
+              isBlockedByBusyDrivers
+                ? 'bg-red-500/20 border border-red-500/40 text-red-200 opacity-85 cursor-not-allowed'
+                : 'btn-primary'
+            }`}
           >
-            <Eye className="w-4 h-4" />
-            Xem trước
+            {isBlockedByBusyDrivers ? <Ban className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            {isBlockedByBusyDrivers ? 'Tạm từ chối (Hết tài xế)' : 'Xem trước'}
           </button>
         </div>
       </div>

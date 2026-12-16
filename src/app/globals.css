@@ -295,6 +295,23 @@
   animation: toastProgress 3.2s linear forwards;
 }
 
+@keyframes springSway {
+  0%, 100% {
+    transform: rotate(0deg) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: rotate(1.1deg) translate3d(-3px, 2px, 0);
+  }
+}
+
+.animate-spring-sway {
+  animation: springSway 11s ease-in-out infinite;
+}
+
+.animate-spring-sway-slow {
+  animation: springSway 14s ease-in-out infinite reverse;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
