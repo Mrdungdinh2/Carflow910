@@ -2,6 +2,7 @@
 
 import React, { useEffect, useCallback, useRef } from 'react';
 import { AuthProvider } from '@/lib/AuthContext';
+import { MusicProvider } from '@/lib/MusicContext';
 import { ToastProvider } from '@/components/Toast';
 import AuthGuard from '@/components/AuthGuard';
 import { AuroraBackground } from '@/components/AuroraBackground';
@@ -76,14 +77,16 @@ export function ClientProviders({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthProvider>
-      <ToastProvider>
-        <AuthGuard>
-          <AuroraBackground />
-          <Header />
-          <main className="relative z-10">{children}</main>
-          <BottomNav />
-        </AuthGuard>
-      </ToastProvider>
+      <MusicProvider>
+        <ToastProvider>
+          <AuthGuard>
+            <AuroraBackground />
+            <Header />
+            <main className="relative z-10">{children}</main>
+            <BottomNav />
+          </AuthGuard>
+        </ToastProvider>
+      </MusicProvider>
     </AuthProvider>
   );
 }

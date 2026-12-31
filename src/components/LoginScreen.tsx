@@ -2,12 +2,14 @@
 
 import React, { useState } from 'react';
 import { useAuth } from '@/lib/AuthContext';
+import { useMusic } from '@/lib/MusicContext';
 import { GlassCard } from '@/components/GlassCard';
 import { SpringBlossomBackdrop } from '@/components/SpringBlossomBackdrop';
 import { LogIn, Eye, EyeOff, ShieldCheck, Crown, Car } from 'lucide-react';
 
 export default function LoginScreen() {
   const { login } = useAuth();
+  const { unlockOnLoginAttempt, playAfterLogin, cancelLoginAttempt } = useMusic();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -18,13 +20,19 @@ export default function LoginScreen() {
     e.preventDefault();
     setError('');
     setLoading(true);
+    // Unlock audio inside synchronous user gesture for mobile autoplay compatibility
+    unlockOnLoginAttempt();
 
     try {
       const loggedInUser = await login(username, password);
       if (!loggedInUser) {
+        cancelLoginAttempt();
         setError('Tên đăng nhập hoặc mật khẩu không chính xác.');
+      } else {
+        playAfterLogin();
       }
     } catch {
+      cancelLoginAttempt();
       setError('Lỗi kết nối server. Vui lòng thử lại.');
     } finally {
       setLoading(false);

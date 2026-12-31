@@ -3,13 +3,15 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LogOut, Crown, Bell, Settings, Car } from 'lucide-react';
+import { LogOut, Crown, Bell, Settings, Car, Volume2, VolumeX } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
+import { useMusic } from '@/lib/MusicContext';
 import { ROLE_CONFIG } from '@/lib/constants';
 import { LogoutModal } from '@/components/LogoutModal';
 
 export function Header() {
   const { user } = useAuth();
+  const { isPlaying, toggleMusic } = useMusic();
   const pathname = usePathname();
   const [showLogoutModal, setShowLogoutModal] = useState(false);
 
@@ -40,6 +42,21 @@ export function Header() {
 
           {/* Right Header Icons */}
           <div className="flex items-center gap-2 md:gap-3 shrink-0">
+            {/* Background Music Toggle */}
+            <button
+              type="button"
+              onClick={toggleMusic}
+              className={`w-8 h-8 rounded-full border flex items-center justify-center transition-all cursor-pointer ${
+                isPlaying
+                  ? 'bg-[#f4c3af]/15 border-[#f4c3af]/40 text-[#D4A855] shadow-[0_0_10px_rgba(212,168,85,0.25)]'
+                  : 'bg-white/[0.05] border-white/10 text-[#9CA3AF] hover:text-white hover:bg-white/10'
+              }`}
+              title={isPlaying ? 'Tắt nhạc Happy New Year' : 'Bật nhạc Happy New Year'}
+              aria-label={isPlaying ? 'Tắt nhạc' : 'Bật nhạc'}
+            >
+              {isPlaying ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
+
             {/* Crown Premium Badge */}
             <div className="w-8 h-8 rounded-full bg-[#f4c3af]/10 border border-[#f4c3af]/30 flex items-center justify-center text-[#D4A855]" title="VietinBank Nam Sài Gòn">
               <Crown className="w-4 h-4" />
